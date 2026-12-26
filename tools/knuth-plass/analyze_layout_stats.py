@@ -86,7 +86,18 @@ def runs_for(values, pred):
     return runs
 
 
-def analyze_records(records):
+def linear_slope(values):
+    n = len(values)
+    if n < 2:
+        return 0.0
+    xm = (n - 1) / 2.0
+    ym = sum(values) / n
+    num = sum((i - xm) * (v - ym) for i, v in enumerate(values))
+    den = sum((i - xm) ** 2 for i in range(n))
+    return num / den if den else 0.0
+
+
+def analyze_records(records, shrink_pct=50.0, stretch_pct=75.0):
     lines = []
     by_para = {}
     all_para_lines = {}
@@ -94,6 +105,9 @@ def analyze_records(records):
     all_ratios = []
     all_line_max_ratios = []
     line_pages = {}
+    fallback_left_lines = 0
+    fallback_left_paras = set()
+    fallback_left_pages = {}
 
     for rec in records:
         page = rec.get("page", 0)
@@ -113,6 +127,10 @@ def analyze_records(records):
                 "line_width": rec.get("line_width", 0),
                 "usable_width": usable_width,
             })
+        if para_align == 4 and align != 4 and not is_last:
+            fallback_left_lines += 1
+            fallback_left_paras.add(para)
+            fallback_left_pages[page] = fallback_left_pages.get(page, 0) + 1
         if is_last:
             if para_align == 4 and align != 4 and usable_width > 0:
                 last_line_rows.append({
@@ -134,6 +152,15 @@ def analyze_records(records):
         mean_ratio = statistics.mean(ratios)
         std_ratio = statistics.pstdev(ratios) if len(ratios) > 1 else 0.0
         centers = rec.get("space_centers") or []
+        nat_total_line = rec.get("natural_total", sum(nat))
+        act_total_line = rec.get("actual_total", sum(act))
+        diff_total = act_total_line - nat_total_line
+        if diff_total < 0:
+            shrink_cap = nat_total_line * shrink_pct / 100.0
+            lsar = diff_total / shrink_cap if shrink_cap > 0 else -2.0
+        else:
+            stretch_cap = nat_total_line * stretch_pct / 100.0
+            lsar = diff_total / stretch_cap if stretch_cap > 0 else 2.0
         line = {
             "page": page, "para": para, "line": line_no,
             "first": rec.get("first", 0),
@@ -146,6 +173,8 @@ def analyze_records(records):
             "natural_total": rec.get("natural_total", sum(nat)),
             "actual_total": rec.get("actual_total", sum(act)),
             "mean_ratio": mean_ratio,
+            "lsar": lsar,
+            "lsar_abs": abs(lsar),
             "std_ratio": std_ratio,
             "std_px": statistics.pstdev(act) if len(act) > 1 else 0.0,
             "cv_ratio": std_ratio / mean_ratio if mean_ratio else 0.0,
@@ -183,6 +212,15 @@ def analyze_records(records):
     paragraph_cvs = []
     paragraph_ranges = []
     class_counts = [0, 0, 0, 0]
+    arms_paras = []
+    max_adj_lsar_paras = []
+    slope_paras = []
+    drift_first_last_paras = []
+    range_lsar_paras = []
+    window3_range_paras = []
+    window5_range_paras = []
+    between_frac_paras = []
+    page_lsar = {}
     for para, plines in by_para.items():
         plines.sort(key=lambda x: x["line"])
         means = [x["mean_ratio"] for x in plines]
@@ -213,6 +251,37 @@ def analyze_records(records):
             tight_runs_ge2 += sum(1 for r in tr if r >= 2)
             if tr:
                 max_tight_run = max(max_tight_run, max(tr))
+        # LSAR local/regional homogeneity metrics (Verna, DocEng 2025).
+        lsars = [x["lsar"] for x in plines]
+        if len(lsars) >= 2:
+            lsdiffs = [lsars[i] - lsars[i - 1] for i in range(1, len(lsars))]
+            arms_paras.append((sum(d * d for d in lsdiffs) / len(lsdiffs)) ** 0.5)
+            max_adj_lsar_paras.append(max(abs(d) for d in lsdiffs))
+        elif len(lsars) == 1:
+            arms_paras.append(0.0); max_adj_lsar_paras.append(0.0)
+        if len(lsars) >= 2:
+            slope_paras.append(linear_slope(lsars))
+            third = max(1, len(lsars) // 3)
+            drift_first_last_paras.append(
+                    statistics.mean(lsars[-third:]) - statistics.mean(lsars[:third]))
+            range_lsar_paras.append(max(lsars) - min(lsars))
+        for wsize, dest in ((3, window3_range_paras), (5, window5_range_paras)):
+            if len(lsars) >= wsize:
+                wmeans = [statistics.mean(lsars[i:i + wsize])
+                          for i in range(len(lsars) - wsize + 1)]
+                dest.append(max(wmeans) - min(wmeans))
+        if len(lsars) >= 4:
+            wsize = 3
+            wmeans = [statistics.mean(lsars[i:i + wsize])
+                      for i in range(len(lsars) - wsize + 1)]
+            within = statistics.mean(
+                    statistics.pvariance(lsars[i:i + wsize])
+                    for i in range(len(lsars) - wsize + 1))
+            between = statistics.pvariance(wmeans)
+            if within + between > 0:
+                between_frac_paras.append(between / (within + between))
+        for x in plines:
+            page_lsar.setdefault(x["page"], []).append(x)
         # Vertical whitespace alignment proxy: do gap centers of adjacent
         # justified lines line up within a tolerance?
         for i in range(1, len(plines)):
@@ -280,6 +349,14 @@ def analyze_records(records):
         if not plines:
             continue
         means = [x["mean_ratio"] for x in plines]
+        plsar = [x["lsar"] for x in plines]
+        p_lsdiffs = [plsar[i] - plsar[i - 1] for i in range(1, len(plsar))]
+        p_arms = (sum(d * d for d in p_lsdiffs) / len(p_lsdiffs)) ** 0.5 if p_lsdiffs else 0.0
+        p_maxadj = max((abs(d) for d in p_lsdiffs), default=0.0)
+        p_maxdev = max((abs(v) for v in plsar), default=0.0)
+        p_wmeans = [statistics.mean(plsar[i:i + 3])
+                    for i in range(max(0, len(plsar) - 2))]
+        p_wrange = (max(p_wmeans) - min(p_wmeans)) if p_wmeans else 0.0
         page_metrics[page] = {
             "lines": len(plines),
             "mean_ratio": round(statistics.mean(means), 4),
@@ -291,11 +368,17 @@ def analyze_records(records):
             "pct_outside_0.80_1.25": round(100.0 * sum(1 for x in plines if not (0.80 <= x["mean_ratio"] <= 1.25)) / len(plines), 2),
             "max_ratio": round(max(x["max_ratio"] for x in plines), 4),
             "min_ratio": round(min(x["min_ratio"] for x in plines), 4),
+            "arms_lsar": round(p_arms, 4),
+            "max_adj_lsar": round(p_maxadj, 4),
+            "max_abs_lsar": round(p_maxdev, 4),
+            "lsar_slope": round(linear_slope(plsar), 4),
+            "window3_range_lsar": round(p_wrange, 4),
         }
     # Worst pages: prioritize local line variance / out-of-band / max ratio.
     worst_pages = sorted(
         [{"page": int(k), **v} for k, v in page_metrics.items() if v["lines"] >= 5],
-        key=lambda p: (-(p["line_std"] + p["pct_outside_0.80_1.25"] / 100.0 + (p["max_ratio"] - 1.0))),
+        key=lambda p: (-(p.get("arms_lsar", 0) + p.get("max_adj_lsar", 0) +
+                         p.get("line_std", 0) + p.get("pct_outside_0.80_1.25", 0) / 100.0)),
     )[:10]
 
     summary = {
@@ -336,6 +419,11 @@ def analyze_records(records):
         "tracking_px_mean_all_lines": round(statistics.mean([x["tracking_px"] for x in lines]), 4) if lines else 0,
         "tracking_px_p95_abs": round(percentile([abs(x["tracking_px"]) for x in lines], 0.95), 3),
         "tracking_px_max_abs": max((abs(x["tracking_px"]) for x in lines), default=0),
+        "left_align_fallback_lines": fallback_left_lines,
+        "left_align_fallback_line_pct": round(100.0 * fallback_left_lines / (fallback_left_lines + len(lines)), 2) if (fallback_left_lines + len(lines)) else 0,
+        "left_align_fallback_paragraphs": len(fallback_left_paras),
+        "left_align_fallback_paragraph_pct": round(100.0 * len(fallback_left_paras) / (len(fallback_left_paras) + len(by_para)), 2) if (fallback_left_paras or by_para) else 0,
+        "left_align_fallback_pages": fallback_left_pages,
         "fitness_class_counts": {"tight": class_counts[0], "normal": class_counts[1], "loose": class_counts[2], "very_loose": class_counts[3]},
         "fitness_class_pct": {
             "tight": round(100.0 * class_counts[0] / len(lines), 2) if lines else 0,
@@ -385,6 +473,27 @@ def analyze_records(records):
         "consecutive_hyphenated_line_pairs": consec_hyph_pairs,
         "consecutive_hyphenated_runs_ge2": consec_hyph_runs,
         "max_consecutive_hyphenated_lines": max_consec_hyph,
+        "arms_lsar_mean": round(statistics.mean(arms_paras), 4) if arms_paras else 0,
+        "arms_lsar_median": round(statistics.median(arms_paras), 4) if arms_paras else 0,
+        "arms_lsar_p95": round(percentile(arms_paras, 0.95), 4),
+        "arms_lsar_max": round(max(arms_paras), 4) if arms_paras else 0,
+        "max_adj_lsar_mean": round(statistics.mean(max_adj_lsar_paras), 4) if max_adj_lsar_paras else 0,
+        "max_adj_lsar_p95": round(percentile(max_adj_lsar_paras, 0.95), 4),
+        "max_adj_lsar_max": round(max(max_adj_lsar_paras), 4) if max_adj_lsar_paras else 0,
+        "lsar_max_abs_p95_lines": round(percentile([x["lsar_abs"] for x in lines], 0.95), 4),
+        "lsar_max_abs_max_lines": round(max((x["lsar_abs"] for x in lines), default=0), 4),
+        "lsar_slope_abs_mean": round(statistics.mean([abs(v) for v in slope_paras]), 4) if slope_paras else 0,
+        "lsar_slope_signed_mean": round(statistics.mean(slope_paras), 4) if slope_paras else 0,
+        "lsar_slope_abs_p95": round(percentile([abs(v) for v in slope_paras], 0.95), 4),
+        "lsar_first_last_third_diff_abs_mean": round(statistics.mean([abs(v) for v in drift_first_last_paras]), 4) if drift_first_last_paras else 0,
+        "lsar_first_last_third_diff_abs_p95": round(percentile([abs(v) for v in drift_first_last_paras], 95), 4) if False else round(percentile([abs(v) for v in drift_first_last_paras], 0.95), 4),
+        "lsar_range_mean": round(statistics.mean(range_lsar_paras), 4) if range_lsar_paras else 0,
+        "lsar_range_p95": round(percentile(range_lsar_paras, 0.95), 4),
+        "lsar_window3_range_mean": round(statistics.mean(window3_range_paras), 4) if window3_range_paras else 0,
+        "lsar_window3_range_p95": round(percentile(window3_range_paras, 0.95), 4),
+        "lsar_window5_range_mean": round(statistics.mean(window5_range_paras), 4) if window5_range_paras else 0,
+        "lsar_window5_range_p95": round(percentile(window5_range_paras, 0.95), 4),
+        "lsar_between_window_variance_fraction_mean": round(statistics.mean(between_frac_paras), 4) if between_frac_paras else 0,
     }
     return {
         "summary": summary,
@@ -400,6 +509,8 @@ def main():
     ap.add_argument("paths", nargs="+")
     ap.add_argument("--out", help="write full JSON results here")
     ap.add_argument("--per-line", action="store_true", help="include per-line records in stdout")
+    ap.add_argument("--shrink-pct", type=float, default=50.0)
+    ap.add_argument("--stretch-pct", type=float, default=75.0)
     args = ap.parse_args()
     records = []
     for path in args.paths:
@@ -408,7 +519,7 @@ def main():
                 line = line.strip()
                 if line:
                     records.append(json.loads(line))
-    result = analyze_records(records)
+    result = analyze_records(records, args.shrink_pct, args.stretch_pct)
     if args.out:
         with open(args.out, "w") as f:
             json.dump(result if args.per_line else {"summary": result["summary"], "page_metrics": result["page_metrics"], "worst_pages": result["worst_pages"]}, f, indent=2)
