@@ -257,9 +257,7 @@ def analyze_records(records, shrink_pct=50.0, stretch_pct=75.0):
             lsdiffs = [lsars[i] - lsars[i - 1] for i in range(1, len(lsars))]
             arms_paras.append((sum(d * d for d in lsdiffs) / len(lsdiffs)) ** 0.5)
             max_adj_lsar_paras.append(max(abs(d) for d in lsdiffs))
-        elif len(lsars) == 1:
-            arms_paras.append(0.0); max_adj_lsar_paras.append(0.0)
-        if len(lsars) >= 2:
+        if len(lsars) >= 3:
             slope_paras.append(linear_slope(lsars))
             third = max(1, len(lsars) // 3)
             drift_first_last_paras.append(
@@ -350,7 +348,8 @@ def analyze_records(records, shrink_pct=50.0, stretch_pct=75.0):
             continue
         means = [x["mean_ratio"] for x in plines]
         plsar = [x["lsar"] for x in plines]
-        p_lsdiffs = [plsar[i] - plsar[i - 1] for i in range(1, len(plsar))]
+        p_lsdiffs = [plsar[i] - plsar[i - 1] for i in range(1, len(plsar))
+                     if plines[i]["para"] == plines[i - 1]["para"]]
         p_arms = (sum(d * d for d in p_lsdiffs) / len(p_lsdiffs)) ** 0.5 if p_lsdiffs else 0.0
         p_maxadj = max((abs(d) for d in p_lsdiffs), default=0.0)
         p_maxdev = max((abs(v) for v in plsar), default=0.0)
