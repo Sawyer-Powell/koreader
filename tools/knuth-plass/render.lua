@@ -75,6 +75,10 @@ local function parse_args(argv)
         final_hyphen_demerits = 1500,
         all_pages = false,
         layout_stats = nil,
+        engine_glyph_expansion = nil,
+        hinting_mode = nil,
+        hanging_punctuation = nil,
+        toggle_hinting = false,
     }
     local i = 1
     while i <= #argv do
@@ -110,6 +114,10 @@ local function parse_args(argv)
         elseif a == "--time-all" then args.time_all = true; i = i + 1
         elseif a == "--layout-stats" then args.layout_stats = argv[i+1]; i = i + 2
         elseif a == "--all-pages" then args.all_pages = true; i = i + 1
+        elseif a == "--engine-glyph-expansion" then args.engine_glyph_expansion = tonumber(argv[i+1]); i = i + 2
+        elseif a == "--hinting-mode" then args.hinting_mode = tonumber(argv[i+1]); i = i + 2
+        elseif a == "--hanging-punctuation" then args.hanging_punctuation = tonumber(argv[i+1]); i = i + 2
+        elseif a == "--toggle-hinting" then args.toggle_hinting = true; i = i + 1
         elseif a == "--no-png" then args.no_png = true; i = i + 1
         else
             io.stderr:write("Unknown argument: " .. tostring(a) .. "\n")
@@ -165,7 +173,7 @@ doc:readDefaults()
 doc:setStyleSheet("./data/epub.css", nil)
 
 -- Fixed typography profile, mirroring KOReader defaults for a 6" reader.
-doc:setIntProperty("font.hinting.mode", 2)
+doc:setIntProperty("font.hinting.mode", args.hinting_mode or 2)
 doc:setIntProperty("font.kerning.mode", 3)
 doc:setIntProperty("crengine.doc.embedded.styles.enabled", 1)
 doc:setIntProperty("crengine.doc.embedded.fonts.enabled", 1)
@@ -189,6 +197,14 @@ doc:setDefaultInterlineSpace(args.line_spacing)
 
 -- Knuth-Plass / optimal justification configuration (engine defaults).
 doc:setIntProperty("crengine.style.line.breaking.mode", args.mode)
+if args.engine_glyph_expansion ~= nil then
+    doc:setIntProperty("crengine.style.justify.glyph.expansion.enabled", args.engine_glyph_expansion)
+    doc:setIntProperty("crengine.style.justify.min.space.floor.percent", 80)
+    doc:setIntProperty("crengine.style.justify.min.space.floor.emergency.percent", 70)
+end
+if args.hanging_punctuation ~= nil then
+    doc:setIntProperty("crengine.style.floating.punctuation.enabled", args.hanging_punctuation)
+end
 local justify = {
     { "crengine.style.justify.space.shrink.percent", args.space_shrink },
     { "crengine.style.justify.space.stretch.percent", args.space_stretch },
@@ -263,6 +279,21 @@ for __, p in ipairs(selected) do
             drawn_surface = drawn_surface,
             png = out_path,
         }
+    end
+end
+
+-- Optional runtime hinting-mode toggle regression: exercises clearCache()
+-- invalidation of expanded FT_Face cache pools.
+if args.toggle_hinting and pages > 0 then
+    local cur = args.hinting_mode or 2
+    local nxt = cur == 2 and 0 or 2
+    local toggle_page = (selected[1] ~= nil and selected[1] >= 1 and selected[1] <= pages) and selected[1] or 1
+    doc:setIntProperty("font.hinting.mode", nxt)
+    doc:renderDocument()
+    doc:gotoPage(toggle_page, false)
+    doc:drawCurrentPage(buffer, false, false, false, false, false)
+    if not args.no_png then
+        buffer:writePNG(string.format("%s/toggle_hinting_p%04d.png", args.out, toggle_page))
     end
 end
 

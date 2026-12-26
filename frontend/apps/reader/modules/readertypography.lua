@@ -149,6 +149,8 @@ function ReaderTypography:init()
     self.hyph_force_algorithmic = false
     self.floating_punctuation = 0
     self.line_breaking_mode = 0
+    self.kopt_justification_enabled = false
+    self.glyph_expansion_enabled = false
     self.justify_config = {}
     for k, v in pairs(self.DEFAULT_JUSTIFY_CONFIG) do
         self.justify_config[k] = v
@@ -602,10 +604,11 @@ These settings will apply to all books with any hyphenation dictionary.
             checked_func = function()
                 return self.line_breaking_mode == mode
             end,
+            enabled_func = function()
+                return self.kopt_justification_enabled or mode ~= 0
+            end,
             callback = function()
-                self.line_breaking_mode = mode
-                self.ui.document:setLineBreakingMode(mode)
-                self.ui:handleEvent(Event:new("UpdatePos"))
+                self:onSetLineBreakingMode(mode)
             end,
         })
     end
@@ -661,6 +664,30 @@ These settings will apply to all books with any hyphenation dictionary.
     addJustificationSpin("tracking_shrink_percent", _("Tracking shrink limit: %1"), 0, 20, 1, "%")
     addJustificationSpin("tracking_stretch_percent", _("Tracking stretch limit: %1"), 0, 20, 1, "%")
     addJustificationSpin("last_line_min_percent", _("Last line minimum: %1"), 0, 100, 1, "%")
+
+    table.insert(self.menu_table, {
+        text = _("Knuth-Plass optimal justification"),
+        checked_func = function()
+            return self.kopt_justification_enabled
+        end,
+        callback = function()
+            self:onToggleKoptJustification()
+        end,
+    })
+    table.insert(self.menu_table, {
+        text = _("Knuth-Plass glyph expansion (experimental)"),
+        checked_func = function()
+            return self.glyph_expansion_enabled
+                and self.kopt_justification_enabled
+                and self.line_breaking_mode == 1
+        end,
+        enabled_func = function()
+            return self.kopt_justification_enabled and self.line_breaking_mode == 1
+        end,
+        callback = function()
+            self:onToggleGlyphExpansion()
+        end,
+    })
 
     table.insert(self.menu_table, {
         text_func = function()
@@ -727,11 +754,49 @@ function ReaderTypography:onToggleFloatingPunctuation(toggle)
     self.ui:handleEvent(Event:new("UpdatePos"))
 end
 
+function ReaderTypography:applyKoptSettings()
+    if not self.kopt_justification_enabled then
+        self.line_breaking_mode = 0
+        self.glyph_expansion_enabled = false
+    end
+    self.ui.document:setLineBreakingMode(self.line_breaking_mode)
+    self.ui.document:setJustificationConfig(self.justify_config)
+    self.ui.document:setGlyphExpansion(self.kopt_justification_enabled
+            and self.line_breaking_mode == 1 and self.glyph_expansion_enabled)
+    self.ui:handleEvent(Event:new("UpdatePos"))
+end
+
+function ReaderTypography:onToggleKoptJustification()
+    self.kopt_justification_enabled = not self.kopt_justification_enabled
+    if self.kopt_justification_enabled then
+        if self.line_breaking_mode == 0 then
+            self.line_breaking_mode = 1
+        end
+    else
+        self.line_breaking_mode = 0
+        self.glyph_expansion_enabled = false
+    end
+    self:applyKoptSettings()
+end
+
+function ReaderTypography:onToggleGlyphExpansion()
+    if not self.kopt_justification_enabled or self.line_breaking_mode ~= 1 then
+        return
+    end
+    self.glyph_expansion_enabled = not self.glyph_expansion_enabled
+    self:applyKoptSettings()
+end
+
 function ReaderTypography:onSetLineBreakingMode(mode)
     mode = tonumber(mode) or 0
     self.line_breaking_mode = mode
-    self.ui.document:setLineBreakingMode(mode)
-    self.ui:handleEvent(Event:new("UpdatePos"))
+    if mode == 0 then
+        self.kopt_justification_enabled = false
+        self.glyph_expansion_enabled = false
+    else
+        self.kopt_justification_enabled = true
+    end
+    self:applyKoptSettings()
 end
 
 function ReaderTypography:makeDefaultFloatingPunctuation()
@@ -905,8 +970,33 @@ function ReaderTypography:onReadSettings(config)
             end
         end
     end
+    local saved_kopt = config:readSetting("kopt_justification_enabled")
+    if saved_kopt == nil then
+        saved_kopt = G_reader_settings:readSetting("kopt_justification_enabled")
+    end
+    if saved_kopt ~= nil then
+        self.kopt_justification_enabled = saved_kopt and true or false
+    else
+        self.kopt_justification_enabled = self.line_breaking_mode ~= 0
+    end
+    if not self.kopt_justification_enabled then
+        self.line_breaking_mode = 0
+    end
+    local saved_glyph = config:readSetting("kopt_glyph_expansion_enabled")
+    if saved_glyph == nil then
+        saved_glyph = G_reader_settings:readSetting("kopt_glyph_expansion_enabled")
+    end
+    self.glyph_expansion_enabled = saved_glyph and true or false
+    if not self.kopt_justification_enabled or self.line_breaking_mode ~= 1 then
+        self.glyph_expansion_enabled = false
+    end
+    if self.kopt_justification_enabled and self.line_breaking_mode == 0 then
+        self.line_breaking_mode = 1
+    end
     self.ui.document:setLineBreakingMode(self.line_breaking_mode)
     self.ui.document:setJustificationConfig(self.justify_config)
+    self.ui.document:setGlyphExpansion(self.kopt_justification_enabled
+            and self.line_breaking_mode == 1 and self.glyph_expansion_enabled)
 
     -- Decide and set the text main lang tag according to settings
     if config:has("text_lang") then
@@ -996,6 +1086,10 @@ function ReaderTypography:onSaveSettings()
     self.ui.doc_settings:saveSetting("floating_punctuation", self.floating_punctuation)
     self.ui.doc_settings:saveSetting("line_breaking_mode", self.line_breaking_mode)
     self.ui.doc_settings:saveSetting("justify_config", self.justify_config)
+    self.ui.doc_settings:saveSetting("kopt_justification_enabled", self.kopt_justification_enabled)
+    self.ui.doc_settings:saveSetting("kopt_glyph_expansion_enabled", self.glyph_expansion_enabled)
+    G_reader_settings:saveSetting("kopt_justification_enabled", self.kopt_justification_enabled)
+    G_reader_settings:saveSetting("kopt_glyph_expansion_enabled", self.glyph_expansion_enabled)
 end
 
 return ReaderTypography

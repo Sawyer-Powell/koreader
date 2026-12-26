@@ -1329,6 +1329,16 @@ function CreDocument:setLineBreakingMode(mode)
     self._document:setIntProperty("crengine.style.line.breaking.mode", mode)
 end
 
+function CreDocument:setGlyphExpansion(enabled)
+    -- Experimental gated feature: horizontal glyph expansion for KP mode.
+    -- Also pins the two-tier word-space floor used by the gated feature.
+    local on = enabled and 1 or 0
+    logger.dbg("CreDocument: set glyph expansion", on)
+    self._document:setIntProperty("crengine.style.justify.glyph.expansion.enabled", on)
+    self._document:setIntProperty("crengine.style.justify.min.space.floor.percent", 80)
+    self._document:setIntProperty("crengine.style.justify.min.space.floor.emergency.percent", 70)
+end
+
 function CreDocument:setJustificationConfig(config)
     config = config or {}
     local props = {
