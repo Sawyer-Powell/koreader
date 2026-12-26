@@ -52,19 +52,20 @@ local function parse_args(argv)
         font_size = 22,
         font_face = "Noto Serif",
         line_spacing = 100,
+        margin = 20,
         hyphenation = 1,
         pages = "12,13,14",
         time_all = false,
         cache_dir = "./knuthplass-cache",
         cache_only = false,
-        space_shrink = 34,
-        space_stretch = 50,
-        tracking_shrink = 1,
-        tracking_stretch = 1,
+        space_shrink = 50,
+        space_stretch = 75,
+        tracking_shrink = 0,
+        tracking_stretch = 0,
         pretolerance = 200,
         tolerance = 2000,
         emergency_stretch = 12,
-        last_line_min = 33,
+        last_line_min = 50,
         tracking_delta_max_bp = 0,
         hyphen_penalty = 25,
         explicit_hyphen_penalty = 50,
@@ -88,6 +89,7 @@ local function parse_args(argv)
         elseif a == "--font-size" then args.font_size = tonumber(argv[i+1]); i = i + 2
         elseif a == "--font-face" then args.font_face = argv[i+1]; i = i + 2
         elseif a == "--line-spacing" then args.line_spacing = tonumber(argv[i+1]); i = i + 2
+        elseif a == "--margin" then args.margin = tonumber(argv[i+1]); i = i + 2
         elseif a == "--hyphenation" then args.hyphenation = tonumber(argv[i+1]); i = i + 2
         elseif a == "--cache-dir" then args.cache_dir = argv[i+1]; i = i + 2
         elseif a == "--space-shrink" then args.space_shrink = tonumber(argv[i+1]); i = i + 2
@@ -168,10 +170,10 @@ doc:setIntProperty("font.kerning.mode", 3)
 doc:setIntProperty("crengine.doc.embedded.styles.enabled", 1)
 doc:setIntProperty("crengine.doc.embedded.fonts.enabled", 1)
 doc:setIntProperty("crengine.render.dpi", args.dpi)
-doc:setIntProperty("crengine.page.margin.left", 20)
-doc:setIntProperty("crengine.page.margin.right", 20)
-doc:setIntProperty("crengine.page.margin.top", 20)
-doc:setIntProperty("crengine.page.margin.bottom", 20)
+doc:setIntProperty("crengine.page.margin.left", args.margin)
+doc:setIntProperty("crengine.page.margin.right", args.margin)
+doc:setIntProperty("crengine.page.margin.top", args.margin)
+doc:setIntProperty("crengine.page.margin.bottom", args.margin)
 doc:setIntProperty("crengine.style.space.width.scale.percent", 95)
 doc:setIntProperty("crengine.style.space.condensing.percent", 75)
 doc:setIntProperty("crengine.style.max.added.letter.spacing.percent", 0)
@@ -240,6 +242,7 @@ local buffer = Blitbuffer.new(args.width, args.height)
 for __, p in ipairs(selected) do
     if p >= 1 and p <= pages then
         local t_page0 = now_ms()
+        ffi.C.setenv("CR3_KP_STATS_PAGE", tostring(p), 1)
         doc:gotoPage(p, false)
         local t_draw0 = now_ms()
         local drawn_images, drawn_surface = doc:drawCurrentPage(buffer, false, false, false, false, false)
@@ -269,6 +272,7 @@ if args.time_all and pages > 0 then
     local samples = {}
     local sum = 0
     for p = 1, pages do
+        ffi.C.setenv("CR3_KP_STATS_PAGE", tostring(p), 1)
         doc:gotoPage(p, false)
         local t0 = now_ms()
         doc:drawCurrentPage(buffer, false, false, false, false, false)
@@ -300,8 +304,8 @@ table.insert(json, "{")
 table.insert(json, string.format('  "mode": %d,', args.mode))
 table.insert(json, string.format('  "mode_name": "%s",', json_escape(mode_name)))
 table.insert(json, string.format('  "book": "%s",', json_escape(args.book)))
-table.insert(json, string.format('  "config": { "width": %d, "height": %d, "dpi": %d, "font_face": "%s", "font_size": %d, "line_spacing": %d, "hyphenation": %d },',
-    args.width, args.height, args.dpi, json_escape(args.font_face), args.font_size, args.line_spacing, args.hyphenation))
+table.insert(json, string.format('  "config": { "width": %d, "height": %d, "dpi": %d, "font_face": "%s", "font_size": %d, "line_spacing": %d, "margin": %d, "hyphenation": %d },',
+    args.width, args.height, args.dpi, json_escape(args.font_face), args.font_size, args.line_spacing, args.margin, args.hyphenation))
 table.insert(json, string.format('  "registered_fonts": %d,', registered))
 table.insert(json, string.format('  "loaded": %s,', loaded and "true" or "false"))
 table.insert(json, string.format('  "pages": %d,', pages))

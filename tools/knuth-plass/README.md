@@ -21,9 +21,11 @@ greedy layout (`line_breaking_mode=0`).
     `hanspinckaers/crengine:knuth-justification` (`f717023`, `b2fc48e`,
     author retained in commit metadata);
   - follow-up tuning commits: absolute natural-space badness/fitness, exact
-    planner-to-renderer integer word-space/tracking modeling, tuned defaults
-    (shrink 34%, stretch 50%, tracking 1%/1%, pretolerance 200, tolerance
-    2000, tracking delta max 0), and bounded emergency fallback to greedy.
+    planner-to-renderer word-space modeling, zero tracking by distributing
+    the integer remainder over word gaps (at most 1px difference per gap),
+    final-line hyphenation/short-tail penalty, tuned defaults (shrink 50%,
+    stretch 75%, tracking 0/0, pretolerance 200, tolerance 2000, last-line
+    minimum 50%, tracking delta max 0), and bounded emergency fallback.
 - Other submodules (`l10n`, `resources/fonts`, `test`,
   `platform/android/luajit-launcher`, and base third-party submodules) stay
   pinned to the release's recorded commits.
@@ -72,10 +74,12 @@ cd /home/sawyer/repos/koreader
 # Add --all-pages to rasterise every page, --time-all for all-page draw timings.
 ```
 
-Fixed render profile in the harness: 600x800 px, 167 dpi, Noto Serif 22 px,
+Default render profile in the harness: 600x800 px, 167 dpi, Noto Serif 22 px,
 line spacing 100%, word spacing 95%/75%, 20 px margins, embedded CSS/fonts
-enabled, English (US) hyphenation enabled. The JSON report written to
-`<out>/metrics_*.json` contains load/render/draw timings and peak memory.
+enabled, English (US) hyphenation enabled. For actual Kindle PW6 geometry
+use `--width 1272 --height 1696 --dpi 300 --font-size 40 --margin 36`.
+The JSON report written to `<out>/metrics_*.json` contains load/render/draw
+timings and peak memory.
 
 Exact layout-derived spacing diagnostics (actual/natural word-space advances,
 tracking, final-line runts) are emitted by crengine when
@@ -115,8 +119,9 @@ nix-shell -p python3Packages.numpy python3Packages.pillow --run \
 - Mode 1 builds a paragraph-wide break graph with demerits based on absolute
   deviation from natural word-space width (`|diff| / (natural_space_total/2)`)
   plus texture/river/space-rhythm guidance and adjacent-line spacing demerits,
-  equalizes actual word-space width, models the renderer's integer
-  word-space/tracking remainder exactly, and uses bounded emergency stretch.
+  keeps letter tracking at zero by distributing the integer word-space
+  remainder across gaps as at most 1px difference per gap, strongly penalizes
+  hyphenating into a short final line, and uses bounded emergency stretch.
   If no bounded path exists, that paragraph falls back to legacy greedy layout
   (no unbounded word-gap expansion). Structurally unsupported content (CJK,
   bidi/RTL, images, floats, initial-letter exclusions, preformatted/nowrap,
@@ -136,31 +141,20 @@ nix-shell -p python3Packages.numpy python3Packages.pillow --run \
 ## Comparative evidence
 
 Artifacts and renders are in `/home/sawyer/repos/koreader-artifacts/final/`
-(`summary.json`, `analysis_*.json`, `renders/side_by_side_p0012.png`,
-`p0014.png`, `p0110.png`, timing logs in `repeats/`).
+(`REPORT.md`, `summary.json`, `p14_lines_{g600,pw6}.csv`,
+`worst_pages_lines_{g600,pw6}.csv`, `per_page_metrics.csv`,
+`renders/{g600,pw6}/` with side-by-sides, timing logs in `repeats/`).
 
-Final tuned numbers (whole book, layout-derived, excluding last/heading
-lines): line-ratio mean 1.458 -> 1.320, line-ratio std 0.5031 -> 0.4144, CV
-0.3451 -> 0.3139, mean adjacent-line ratio difference 0.506 -> 0.368,
-outside 0.80-1.25 band 59.9% -> 48.9%, paragraph line-ratio std 0.428 ->
-0.328, loose-run pairs 2628 -> 1984, severe final-line runts (<35%) 30.8%
--> 18.2%, pages 372 -> 369. Normalized pixel gap p95 12.9 -> 11.3 px,
-over-stretched >20px lines 0.34% -> 0.14%. The narrower 0.85-1.15 band
-regresses (72.8% -> 82.1% outside) because equal integer word spacing
-quantizes KP line ratios to 0.8, 1.0, 1.2, ... with a 5px natural space,
-whereas greedy averages mixed integer gaps; this is documented in
-`koreader-artifacts/final/REPORT.md`. Distributed tracking is nonzero on
-79.9% of KP lines (mostly +/-2-4px over a ~480px line, min -9 max +6px) to
-absorb integer word-space rounding; greedy tracking is 0.
-- Timing medians of 3 cold-cache runs: load 18.9 -> 18.7 ms; full-book
-  layout 41.5 ms -> 319.4 ms (0.112 -> 0.865 ms/page); page draw mean
-  0.50 -> 1.29 ms; startup 6.0 ms both; peak RSS ~47.3 -> 47.6 MB.
-- CJK + float compatibility fixture renders are byte-identical (md5) between
-  modes.
-- Unacceptable settings observed on current build: hyphenation off
-  (std 0.95, max ratio 24.5); very wide limits (stretch 200/shrink 100/
-  emergency 25/tracking stretch 4) over-condense (min ratio 0.17) and raise
-  CV to 0.392; tight limits (stretch 25/shrink 34/emergency 6/tracking 0)
-  mostly give up optimization; tolerance 10000 allows loose outliers (max
-  ratio 9.8). Full tables: `/home/sawyer/repos/koreader-artifacts/final/`
-  (`REPORT.md`, `summary.json`, `p14_lines.csv`, renders/repeats).
+Final tuned numbers at both 600x800@167dpi and 1272x1696@300dpi are in
+`REPORT.md`. Headline: zero tracking on 100% of lines at both geometries;
+whole-book line-ratio std improves (0.503->0.432 at 600, 0.338->0.281 at
+PW6), adjacent-line delta improves (0.506->0.378 / 0.346->0.228), loose-run
+pairs fall (2628->1999 / 1458->728), severe last-line runts fall
+(30.8%->21.8% / 30.0%->19.7%), and p14 no longer hyphenates `in-deed` into
+a short tail. Within-line gap std is ~0.37-0.39px (integer word-box grid
+limit, essentially equal to greedy). The river white-space overlap proxy
+regresses slightly (+0.4-0.6pp match) and is reported as an open issue;
+narrow 0.85-1.15 / 0.90-1.10 bands slightly regress at 600 while 0.80-1.25
+and 0.70-1.40 improve. Hyphenation-off and very wide shrink limits remain
+unacceptable. Perf: full layout ~0.89ms/page at 600 and ~1.15ms/page at PW6
+(opposed to ~0.12/0.16ms greedy); peak RSS ~47MB at both.

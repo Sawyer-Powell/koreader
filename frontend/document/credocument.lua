@@ -1332,10 +1332,10 @@ end
 function CreDocument:setJustificationConfig(config)
     config = config or {}
     local props = {
-        { "crengine.style.justify.space.shrink.percent", config.space_shrink_percent, 34 },
-        { "crengine.style.justify.space.stretch.percent", config.space_stretch_percent, 50 },
-        { "crengine.style.justify.tracking.shrink.percent", config.tracking_shrink_percent, 1 },
-        { "crengine.style.justify.tracking.stretch.percent", config.tracking_stretch_percent, 1 },
+        { "crengine.style.justify.space.shrink.percent", config.space_shrink_percent, 50 },
+        { "crengine.style.justify.space.stretch.percent", config.space_stretch_percent, 75 },
+        { "crengine.style.justify.tracking.shrink.percent", config.tracking_shrink_percent, 0 },
+        { "crengine.style.justify.tracking.stretch.percent", config.tracking_stretch_percent, 0 },
         { "crengine.style.justify.pretolerance", config.pretolerance, 200 },
         { "crengine.style.justify.tolerance", config.tolerance, 2000 },
         { "crengine.style.justify.hyphen.penalty", config.hyphen_penalty, 25 },
@@ -1345,7 +1345,7 @@ function CreDocument:setJustificationConfig(config)
         { "crengine.style.justify.double.hyphen.demerits", config.double_hyphen_demerits, 3000 },
         { "crengine.style.justify.final.hyphen.demerits", config.final_hyphen_demerits, 1500 },
         { "crengine.style.justify.emergency.stretch.percent", config.emergency_stretch_percent, 12 },
-        { "crengine.style.justify.last.line.min.percent", config.last_line_min_percent, 33 },
+        { "crengine.style.justify.last.line.min.percent", config.last_line_min_percent, 50 },
         { "crengine.style.justify.tracking.delta.max.bp", config.tracking_delta_max_bp, 0 },
     }
     for __, item in ipairs(props) do
