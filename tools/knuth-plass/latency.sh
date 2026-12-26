@@ -13,6 +13,7 @@ while [[ $# -gt 0 ]]; do
         --glyph-levels) export CR3_KP_GLYPH_LEVELS="${2:-}"; shift 2 ;;
         --glyph-line-penalty) export CR3_KP_GLYPH_LINE_PENALTY="${2:-}"; shift 2 ;;
         --glyph-adj-penalty) export CR3_KP_GLYPH_ADJ_PENALTY="${2:-}"; shift 2 ;;
+        --min-space-ratio) export CR3_KP_MIN_SPACE_RATIO="${2:-}"; shift 2 ;;
         *) ARGS+=("$1"); shift ;;
     esac
 done

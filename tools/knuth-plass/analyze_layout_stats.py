@@ -102,6 +102,7 @@ def analyze_records(records, shrink_pct=50.0, stretch_pct=75.0):
     by_para = {}
     all_para_lines = {}
     last_line_rows = []
+    greedy_fallback_paras = set()
     all_ratios = []
     all_line_max_ratios = []
     line_pages = {}
@@ -116,6 +117,8 @@ def analyze_records(records, shrink_pct=50.0, stretch_pct=75.0):
         para_align = rec.get("para_align", 4)
         usable_width = rec.get("usable_width", 0)
         para = rec.get("para")
+        if rec.get("greedy_fallback"):
+            greedy_fallback_paras.add(para)
         line_no = rec.get("line", 0)
         ends_hyph = rec.get("ends_hyphenated", 0)
         from_hyph = rec.get("from_hyphenation", 0)
@@ -451,6 +454,14 @@ def analyze_records(records, shrink_pct=50.0, stretch_pct=75.0):
         "glyph_expansion_adjacent_max_abs_percent": round(max((d / 10.0 for d in exp_adj_deltas), default=0), 2),
         "justified_line_width_residual_abs_max": max((abs(x) for x in width_residuals), default=0),
         "justified_line_width_residual_nonzero": sum(1 for x in width_residuals if x != 0),
+        "greedy_fallback_paragraphs": len(greedy_fallback_paras),
+        "line_min_ratio_min": round(min((x["min_ratio"] for x in lines), default=0), 4),
+        "line_min_ratio_max": round(max((x["min_ratio"] for x in lines), default=0), 4),
+        "line_pct_min_ratio_below_0.75": round(100.0 * sum(1 for x in lines if x["min_ratio"] < 0.75) / len(lines), 2) if lines else 0,
+        "line_pct_min_ratio_below_0.80": round(100.0 * sum(1 for x in lines if x["min_ratio"] < 0.80) / len(lines), 2) if lines else 0,
+        "line_pct_min_ratio_below_0.85": round(100.0 * sum(1 for x in lines if x["min_ratio"] < 0.85) / len(lines), 2) if lines else 0,
+        "gap_ratio_min": round(min(all_ratios), 4) if all_ratios else 0,
+        "gap_ratio_max": round(max(all_ratios), 4) if all_ratios else 0,
         "left_align_fallback_lines": fallback_left_lines,
         "left_align_fallback_line_pct": round(100.0 * fallback_left_lines / (fallback_left_lines + len(lines)), 2) if (fallback_left_lines + len(lines)) else 0,
         "left_align_fallback_paragraphs": len(fallback_left_paras),
