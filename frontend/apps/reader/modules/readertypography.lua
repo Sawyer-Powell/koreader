@@ -101,6 +101,25 @@ local LANGUAGES = {
 
 ReaderTypography.DEFAULT_LANG_TAG = "en-US" -- English_US.pattern is loaded by default in crengine
 
+-- Defaults must match crengine's DEF_JUSTIFY_* values in lvtinydom.h.
+ReaderTypography.DEFAULT_JUSTIFY_CONFIG = {
+    space_shrink_percent = 50,
+    space_stretch_percent = 50,
+    tracking_shrink_percent = 1,
+    tracking_stretch_percent = 0,
+    pretolerance = 50,
+    tolerance = 500,
+    hyphen_penalty = 25,
+    explicit_hyphen_penalty = 50,
+    line_penalty = 10,
+    adjacent_demerits = 10000,
+    double_hyphen_demerits = 3000,
+    final_hyphen_demerits = 1500,
+    emergency_stretch_percent = 12,
+    last_line_min_percent = 33,
+    tracking_delta_max_bp = 50,
+}
+
 local LANG_TAG_TO_LANG_NAME = {}
 local LANG_ALIAS_TO_LANG_TAG = {}
 for __, v in ipairs(LANGUAGES) do
@@ -129,6 +148,11 @@ function ReaderTypography:init()
     self.hyph_soft_hyphens_only = false
     self.hyph_force_algorithmic = false
     self.floating_punctuation = 0
+    self.line_breaking_mode = 0
+    self.justify_config = {}
+    for k, v in pairs(self.DEFAULT_JUSTIFY_CONFIG) do
+        self.justify_config[k] = v
+    end
 
     local info_text = _([[
 Some languages have specific typographic rules: these include hyphenation, line breaking rules, and language specific glyph variants.
@@ -564,6 +588,95 @@ These settings will apply to all books with any hyphenation dictionary.
         hold_callback = function() self:makeDefaultFloatingPunctuation() end,
     })
 
+    local line_breaking_submenu = {}
+    local line_breaking_modes = {
+        { 0, _("Greedy (legacy, default)") },
+        { 1, _("Knuth-Plass optimal justification") },
+        { 2, _("Greedy breaks, optimized spacing") },
+    }
+    for __, item in ipairs(line_breaking_modes) do
+        local mode, label = item[1], item[2]
+        table.insert(line_breaking_submenu, {
+            text = label,
+            radio = true,
+            checked_func = function()
+                return self.line_breaking_mode == mode
+            end,
+            callback = function()
+                self.line_breaking_mode = mode
+                self.ui.document:setLineBreakingMode(mode)
+                self.ui:handleEvent(Event:new("UpdatePos"))
+            end,
+        })
+    end
+    table.insert(line_breaking_submenu, {
+        text = _("Reset optimal justification settings"),
+        enabled_func = function()
+            return self.line_breaking_mode ~= 0
+        end,
+        callback = function()
+            for k, v in pairs(self.DEFAULT_JUSTIFY_CONFIG) do
+                self.justify_config[k] = v
+            end
+            self.ui.document:setJustificationConfig(self.justify_config)
+            self.ui:handleEvent(Event:new("UpdatePos"))
+        end,
+        separator = true,
+    })
+
+    local function addJustificationSpin(key, label, min, max, step, unit)
+        table.insert(line_breaking_submenu, {
+            text_func = function()
+                return T(label, self.justify_config[key])
+            end,
+            enabled_func = function()
+                return self.line_breaking_mode ~= 0
+            end,
+            callback = function(touchmenu_instance)
+                local SpinWidget = require("ui/widget/spinwidget")
+                UIManager:show(SpinWidget:new{
+                    value = self.justify_config[key],
+                    value_min = min,
+                    value_max = max,
+                    value_step = step,
+                    value_hold_step = step * 4,
+                    default_value = self.DEFAULT_JUSTIFY_CONFIG[key],
+                    unit = unit,
+                    keep_shown_on_apply = true,
+                    title_text = label,
+                    callback = function(spin)
+                        self.justify_config[key] = spin.value
+                        self.ui.document:setJustificationConfig(self.justify_config)
+                        self.ui:handleEvent(Event:new("UpdatePos"))
+                        if touchmenu_instance then touchmenu_instance:updateItems() end
+                    end,
+                })
+            end,
+        })
+    end
+    addJustificationSpin("tolerance", _("Tolerance: %1"), 0, 10000, 50, nil)
+    addJustificationSpin("pretolerance", _("Pretolerance: %1"), 0, 10000, 25, nil)
+    addJustificationSpin("space_shrink_percent", _("Space shrink limit: %1"), 0, 100, 1, "%")
+    addJustificationSpin("space_stretch_percent", _("Space stretch limit: %1"), 0, 200, 1, "%")
+    addJustificationSpin("tracking_shrink_percent", _("Tracking shrink limit: %1"), 0, 20, 1, "%")
+    addJustificationSpin("tracking_stretch_percent", _("Tracking stretch limit: %1"), 0, 20, 1, "%")
+    addJustificationSpin("last_line_min_percent", _("Last line minimum: %1"), 0, 100, 1, "%")
+
+    table.insert(self.menu_table, {
+        text_func = function()
+            local mode_name
+            if self.line_breaking_mode == 1 then
+                mode_name = _("Knuth-Plass")
+            elseif self.line_breaking_mode == 2 then
+                mode_name = _("greedy + optimized spacing")
+            else
+                mode_name = _("greedy")
+            end
+            return T(_("Line breaking: %1"), mode_name)
+        end,
+        sub_item_table = line_breaking_submenu,
+    })
+
     self.ui.menu:registerToMainMenu(self)
 end
 
@@ -611,6 +724,13 @@ function ReaderTypography:onToggleFloatingPunctuation(toggle)
         self.floating_punctuation = 1
     end
     self.ui.document:setFloatingPunctuation(self.floating_punctuation)
+    self.ui:handleEvent(Event:new("UpdatePos"))
+end
+
+function ReaderTypography:onSetLineBreakingMode(mode)
+    mode = tonumber(mode) or 0
+    self.line_breaking_mode = mode
+    self.ui.document:setLineBreakingMode(mode)
     self.ui:handleEvent(Event:new("UpdatePos"))
 end
 
@@ -769,6 +889,25 @@ function ReaderTypography:onReadSettings(config)
         self:onToggleFloatingPunctuation(G_reader_settings:isTrue("floating_punctuation"))
     end
 
+    -- Per-document line breaking / optimal justification settings.
+    -- Default is mode 0 (legacy greedy), so existing behavior is unchanged
+    -- unless the user explicitly opts in from the Typography menu.
+    if config:has("line_breaking_mode") then
+        self.line_breaking_mode = tonumber(config:readSetting("line_breaking_mode")) or 0
+    else
+        self.line_breaking_mode = tonumber(G_reader_settings:readSetting("line_breaking_mode")) or 0
+    end
+    local saved_justify = config:readSetting("justify_config")
+    if type(saved_justify) == "table" then
+        for k, v in pairs(saved_justify) do
+            if self.DEFAULT_JUSTIFY_CONFIG[k] ~= nil and tonumber(v) ~= nil then
+                self.justify_config[k] = tonumber(v)
+            end
+        end
+    end
+    self.ui.document:setLineBreakingMode(self.line_breaking_mode)
+    self.ui.document:setJustificationConfig(self.justify_config)
+
     -- Decide and set the text main lang tag according to settings
     if config:has("text_lang") then
         self.allow_doc_lang_tag_override = false
@@ -855,6 +994,8 @@ function ReaderTypography:onSaveSettings()
     self.ui.doc_settings:saveSetting("hyph_soft_hyphens_only", self.hyph_soft_hyphens_only)
     self.ui.doc_settings:saveSetting("hyph_force_algorithmic", self.hyph_force_algorithmic)
     self.ui.doc_settings:saveSetting("floating_punctuation", self.floating_punctuation)
+    self.ui.doc_settings:saveSetting("line_breaking_mode", self.line_breaking_mode)
+    self.ui.doc_settings:saveSetting("justify_config", self.justify_config)
 end
 
 return ReaderTypography

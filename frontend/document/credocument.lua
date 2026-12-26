@@ -1320,6 +1320,40 @@ function CreDocument:setWordExpansion(value)
     self._document:setIntProperty("crengine.style.max.added.letter.spacing.percent", value or 0)
 end
 
+function CreDocument:setLineBreakingMode(mode)
+    -- 0: legacy greedy justification
+    -- 1: paragraph-wide (Knuth-Plass style) optimal justification
+    -- 2: greedy line breaks with optimized equal word spacing
+    mode = tonumber(mode) or 0
+    logger.dbg("CreDocument: set line breaking mode", mode)
+    self._document:setIntProperty("crengine.style.line.breaking.mode", mode)
+end
+
+function CreDocument:setJustificationConfig(config)
+    config = config or {}
+    local props = {
+        { "crengine.style.justify.space.shrink.percent", config.space_shrink_percent, 50 },
+        { "crengine.style.justify.space.stretch.percent", config.space_stretch_percent, 50 },
+        { "crengine.style.justify.tracking.shrink.percent", config.tracking_shrink_percent, 1 },
+        { "crengine.style.justify.tracking.stretch.percent", config.tracking_stretch_percent, 0 },
+        { "crengine.style.justify.pretolerance", config.pretolerance, 50 },
+        { "crengine.style.justify.tolerance", config.tolerance, 500 },
+        { "crengine.style.justify.hyphen.penalty", config.hyphen_penalty, 25 },
+        { "crengine.style.justify.explicit.hyphen.penalty", config.explicit_hyphen_penalty, 50 },
+        { "crengine.style.justify.line.penalty", config.line_penalty, 10 },
+        { "crengine.style.justify.adjacent.demerits", config.adjacent_demerits, 10000 },
+        { "crengine.style.justify.double.hyphen.demerits", config.double_hyphen_demerits, 3000 },
+        { "crengine.style.justify.final.hyphen.demerits", config.final_hyphen_demerits, 1500 },
+        { "crengine.style.justify.emergency.stretch.percent", config.emergency_stretch_percent, 12 },
+        { "crengine.style.justify.last.line.min.percent", config.last_line_min_percent, 33 },
+        { "crengine.style.justify.tracking.delta.max.bp", config.tracking_delta_max_bp, 50 },
+    }
+    for __, item in ipairs(props) do
+        local value = tonumber(item[2]) or item[3]
+        self._document:setIntProperty(item[1], value)
+    end
+end
+
 function CreDocument:setCJKWidthScaling(value)
     logger.dbg("CreDocument: set cjk width scaling", value)
     self._document:setIntProperty("crengine.style.cjk.width.scale.percent", value or 100)
