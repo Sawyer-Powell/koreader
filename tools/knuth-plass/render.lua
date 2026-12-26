@@ -17,6 +17,7 @@ pcall(ffi.cdef, [[
 typedef long time_t;
 struct timespec { time_t tv_sec; long tv_nsec; };
 int clock_gettime(int clk_id, struct timespec *tp);
+int setenv(const char *name, const char *value, int overwrite);
 ]])
 local CLOCK_MONOTONIC = 1
 local function now_ms()
@@ -56,16 +57,23 @@ local function parse_args(argv)
         time_all = false,
         cache_dir = "./knuthplass-cache",
         cache_only = false,
-        space_shrink = 50,
+        space_shrink = 34,
         space_stretch = 50,
         tracking_shrink = 1,
-        tracking_stretch = 0,
-        pretolerance = 50,
-        tolerance = 500,
+        tracking_stretch = 1,
+        pretolerance = 200,
+        tolerance = 2000,
         emergency_stretch = 12,
         last_line_min = 33,
-        tracking_delta_max_bp = 50,
+        tracking_delta_max_bp = 0,
+        hyphen_penalty = 25,
+        explicit_hyphen_penalty = 50,
+        line_penalty = 10,
+        adjacent_demerits = 10000,
+        double_hyphen_demerits = 3000,
+        final_hyphen_demerits = 1500,
         all_pages = false,
+        layout_stats = nil,
     }
     local i = 1
     while i <= #argv do
@@ -91,7 +99,14 @@ local function parse_args(argv)
         elseif a == "--emergency-stretch" then args.emergency_stretch = tonumber(argv[i+1]); i = i + 2
         elseif a == "--last-line-min" then args.last_line_min = tonumber(argv[i+1]); i = i + 2
         elseif a == "--tracking-delta-max-bp" then args.tracking_delta_max_bp = tonumber(argv[i+1]); i = i + 2
+        elseif a == "--hyphen-penalty" then args.hyphen_penalty = tonumber(argv[i+1]); i = i + 2
+        elseif a == "--explicit-hyphen-penalty" then args.explicit_hyphen_penalty = tonumber(argv[i+1]); i = i + 2
+        elseif a == "--line-penalty" then args.line_penalty = tonumber(argv[i+1]); i = i + 2
+        elseif a == "--adjacent-demerits" then args.adjacent_demerits = tonumber(argv[i+1]); i = i + 2
+        elseif a == "--double-hyphen-demerits" then args.double_hyphen_demerits = tonumber(argv[i+1]); i = i + 2
+        elseif a == "--final-hyphen-demerits" then args.final_hyphen_demerits = tonumber(argv[i+1]); i = i + 2
         elseif a == "--time-all" then args.time_all = true; i = i + 1
+        elseif a == "--layout-stats" then args.layout_stats = argv[i+1]; i = i + 2
         elseif a == "--all-pages" then args.all_pages = true; i = i + 1
         elseif a == "--no-png" then args.no_png = true; i = i + 1
         else
@@ -107,6 +122,10 @@ local function parse_args(argv)
 end
 
 local args = parse_args(arg)
+if args.layout_stats then
+    os.remove(args.layout_stats)
+    ffi.C.setenv("CR3_KP_STATS_PATH", args.layout_stats, 1)
+end
 local mode_names = { [0] = "greedy", [1] = "knuth-plass", [2] = "greedy-opt" }
 local mode_name = mode_names[args.mode] or ("mode" .. tostring(args.mode))
 
@@ -175,12 +194,12 @@ local justify = {
     { "crengine.style.justify.tracking.stretch.percent", args.tracking_stretch },
     { "crengine.style.justify.pretolerance", args.pretolerance },
     { "crengine.style.justify.tolerance", args.tolerance },
-    { "crengine.style.justify.hyphen.penalty", 25 },
-    { "crengine.style.justify.explicit.hyphen.penalty", 50 },
-    { "crengine.style.justify.line.penalty", 10 },
-    { "crengine.style.justify.adjacent.demerits", 10000 },
-    { "crengine.style.justify.double.hyphen.demerits", 3000 },
-    { "crengine.style.justify.final.hyphen.demerits", 1500 },
+    { "crengine.style.justify.hyphen.penalty", args.hyphen_penalty },
+    { "crengine.style.justify.explicit.hyphen.penalty", args.explicit_hyphen_penalty },
+    { "crengine.style.justify.line.penalty", args.line_penalty },
+    { "crengine.style.justify.adjacent.demerits", args.adjacent_demerits },
+    { "crengine.style.justify.double.hyphen.demerits", args.double_hyphen_demerits },
+    { "crengine.style.justify.final.hyphen.demerits", args.final_hyphen_demerits },
     { "crengine.style.justify.emergency.stretch.percent", args.emergency_stretch },
     { "crengine.style.justify.last.line.min.percent", args.last_line_min },
     { "crengine.style.justify.tracking.delta.max.bp", args.tracking_delta_max_bp },

@@ -40,8 +40,10 @@ def analyze_page(path, header_crop=45):
 
     gaps = []              # all word-gap widths (px) across body lines
     per_line_max_gap = []
+    per_line_stats = []
     line_widths = []
     short_lines = []       # lines much shorter than the text column
+    naked_short_gaps = []  # gaps on short/left-aligned lines (natural baseline)
     body_lines = 0
     text_left = w
     text_right = 0
@@ -82,10 +84,29 @@ def analyze_page(path, header_crop=45):
         if line_gaps:
             gaps.extend(line_gaps)
             per_line_max_gap.append(max(line_gaps))
+            lmean = statistics.mean(line_gaps)
+            lstd = statistics.pstdev(line_gaps) if len(line_gaps) > 1 else 0.0
+            stats = {
+                "y": y0, "width_fraction": round(width / column_width, 4),
+                "spaces": len(line_gaps), "gap_min_px": min(line_gaps),
+                "gap_mean_px": round(lmean, 3), "gap_max_px": max(line_gaps),
+                "gap_std_px": round(lstd, 3),
+                "gap_range_px": max(line_gaps) - min(line_gaps),
+                "gap_cv": round(lstd / lmean, 4) if lmean else 0.0,
+                "gaps": line_gaps,
+            }
         else:
             per_line_max_gap.append(0)
+            stats = {
+                "y": y0, "width_fraction": round(width / column_width, 4),
+                "spaces": 0, "gap_min_px": 0, "gap_mean_px": 0.0,
+                "gap_max_px": 0, "gap_std_px": 0.0, "gap_range_px": 0,
+                "gap_cv": 0.0, "gaps": [],
+            }
+        per_line_stats.append(stats)
         if width < 0.55 * column_width:
             short_lines.append(width / column_width)
+            naked_short_gaps.extend(line_gaps)
 
     def pct(values, p):
         if not values:
@@ -99,6 +120,21 @@ def analyze_page(path, header_crop=45):
     std_gap = statistics.pstdev(gaps) if len(gaps) > 1 else 0.0
     overstretched_lines = sum(1 for g in per_line_max_gap if g > 20)
     extreme_lines = sum(1 for g in per_line_max_gap if g > 30)
+    spaced_lines = [ls for ls in per_line_stats if ls["spaces"] > 0]
+    within_std_mean = statistics.mean([ls["gap_std_px"] for ls in spaced_lines]) if spaced_lines else 0.0
+    within_cv_mean = statistics.mean([ls["gap_cv"] for ls in spaced_lines]) if spaced_lines else 0.0
+    line_mean_std = statistics.pstdev([ls["gap_mean_px"] for ls in spaced_lines]) if len(spaced_lines) > 1 else 0.0
+    # Consecutive over-stretched lines (max word gap > 20 px).
+    runs = []
+    run = 0
+    for g in per_line_max_gap:
+        if g > 20:
+            run += 1
+        elif run:
+            runs.append(run); run = 0
+    if run:
+        runs.append(run)
+    consecutive_pairs = sum(max(0, r - 1) for r in runs)
     return {
         "file": path,
         "page": int(os.path.splitext(os.path.basename(path))[0].split("_p")[-1]),
@@ -117,6 +153,14 @@ def analyze_page(path, header_crop=45):
         "gap_max_px": max(gaps) if gaps else 0,
         "overstretched_lines_gt20px": overstretched_lines,
         "extreme_gap_lines_gt30px": extreme_lines,
+        "overstretched_runs": len([r for r in runs if r >= 2]),
+        "max_consecutive_overstretched": max(runs, default=0),
+        "consecutive_overstretched_pairs": consecutive_pairs,
+        "within_line_gap_std_mean_px": round(within_std_mean, 3),
+        "within_line_gap_cv_mean": round(within_cv_mean, 4),
+        "line_mean_gap_std_px": round(line_mean_std, 3),
+        "natural_short_line_gap_median_px": round(statistics.median(naked_short_gaps), 3) if naked_short_gaps else 0.0,
+        "line_stats": per_line_stats,
     }
 
 
@@ -127,6 +171,8 @@ def aggregate(pages):
     total_gaps = sum(p["word_gaps"] for p in pages)
     total_over = sum(p["overstretched_lines_gt20px"] for p in pages)
     total_extreme = sum(p["extreme_gap_lines_gt30px"] for p in pages)
+    total_pairs = sum(p["consecutive_overstretched_pairs"] for p in pages)
+    total_runs = sum(p["overstretched_runs"] for p in pages)
     # weighted approximations from per-page summary
     def wmean(key, weight_key):
         denom = sum(p[weight_key] for p in pages)
@@ -146,6 +192,12 @@ def aggregate(pages):
         "overstretched_line_rate_pct": round(100.0 * total_over / total_lines, 2) if total_lines else 0,
         "extreme_gap_lines_gt30px": total_extreme,
         "extreme_gap_line_rate_pct": round(100.0 * total_extreme / total_lines, 2) if total_lines else 0,
+        "consecutive_overstretched_pairs": total_pairs,
+        "overstretched_runs_ge2": total_runs,
+        "within_line_gap_std_mean_px": round(statistics.mean([p["within_line_gap_std_mean_px"] for p in pages]), 3) if pages else 0.0,
+        "within_line_gap_cv_mean": round(statistics.mean([p["within_line_gap_cv_mean"] for p in pages]), 4) if pages else 0.0,
+        "line_mean_gap_std_mean_px": round(statistics.mean([p["line_mean_gap_std_px"] for p in pages]), 3) if pages else 0.0,
+        "natural_short_line_gap_median_px": round(statistics.median([p["natural_short_line_gap_median_px"] for p in pages if p["natural_short_line_gap_median_px"]]), 3) if pages else 0.0,
     }
 
 

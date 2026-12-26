@@ -103,12 +103,12 @@ ReaderTypography.DEFAULT_LANG_TAG = "en-US" -- English_US.pattern is loaded by d
 
 -- Defaults must match crengine's DEF_JUSTIFY_* values in lvtinydom.h.
 ReaderTypography.DEFAULT_JUSTIFY_CONFIG = {
-    space_shrink_percent = 50,
+    space_shrink_percent = 34,
     space_stretch_percent = 50,
     tracking_shrink_percent = 1,
-    tracking_stretch_percent = 0,
-    pretolerance = 50,
-    tolerance = 500,
+    tracking_stretch_percent = 1,
+    pretolerance = 200,
+    tolerance = 2000,
     hyphen_penalty = 25,
     explicit_hyphen_penalty = 50,
     line_penalty = 10,
@@ -117,7 +117,7 @@ ReaderTypography.DEFAULT_JUSTIFY_CONFIG = {
     final_hyphen_demerits = 1500,
     emergency_stretch_percent = 12,
     last_line_min_percent = 33,
-    tracking_delta_max_bp = 50,
+    tracking_delta_max_bp = 0,
 }
 
 local LANG_TAG_TO_LANG_NAME = {}
