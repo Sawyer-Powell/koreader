@@ -380,6 +380,26 @@ def analyze_records(records, shrink_pct=50.0, stretch_pct=75.0):
                          p.get("line_std", 0) + p.get("pct_outside_0.80_1.25", 0) / 100.0)),
     )[:10]
 
+    exp_vals = []
+    exp_by_para = {}
+    width_residuals = []
+    for rec in records:
+        if rec.get("para_align") == 4 and rec.get("align") == 4 and not rec.get("last"):
+            ev = int(rec.get("glyph_expansion", 0) or 0)
+            exp_vals.append(ev)
+            exp_by_para.setdefault(rec.get("para"), []).append((rec.get("line", 0), ev))
+            usable = rec.get("usable_width", 0)
+            if usable:
+                width_residuals.append(usable - rec.get("line_width", 0))
+    exp_hist = {}
+    for v in exp_vals:
+        exp_hist[str(v)] = exp_hist.get(str(v), 0) + 1
+    exp_adj_deltas = []
+    for para, vals in exp_by_para.items():
+        vals.sort(key=lambda x: x[0])
+        for i in range(1, len(vals)):
+            exp_adj_deltas.append(abs(vals[i][1] - vals[i-1][1]))
+    exp_nonzero = sum(1 for v in exp_vals if v != 0)
     summary = {
         "lines": len(lines),
         "paragraphs": len(by_para),
@@ -418,6 +438,19 @@ def analyze_records(records, shrink_pct=50.0, stretch_pct=75.0):
         "tracking_px_mean_all_lines": round(statistics.mean([x["tracking_px"] for x in lines]), 4) if lines else 0,
         "tracking_px_p95_abs": round(percentile([abs(x["tracking_px"]) for x in lines], 0.95), 3),
         "tracking_px_max_abs": max((abs(x["tracking_px"]) for x in lines), default=0),
+        "glyph_expansion_lines": len(exp_vals),
+        "glyph_expansion_nonzero_lines": exp_nonzero,
+        "glyph_expansion_line_pct": round(100.0 * exp_nonzero / len(exp_vals), 2) if exp_vals else 0,
+        "glyph_expansion_abs_mean_percent": round(statistics.mean([abs(v) / 10.0 for v in exp_vals]), 3) if exp_vals else 0,
+        "glyph_expansion_max_abs_percent": round(max((abs(v) / 10.0 for v in exp_vals), default=0), 2),
+        "glyph_expansion_histogram_milli": dict(sorted(exp_hist.items(), key=lambda kv: int(kv[0]))),
+        "glyph_expansion_adjacent_pairs": len(exp_adj_deltas),
+        "glyph_expansion_adjacent_changed_pairs": sum(1 for d in exp_adj_deltas if d > 0),
+        "glyph_expansion_adjacent_changed_pct": round(100.0 * sum(1 for d in exp_adj_deltas if d > 0) / len(exp_adj_deltas), 2) if exp_adj_deltas else 0,
+        "glyph_expansion_adjacent_mean_abs_percent": round(statistics.mean([d / 10.0 for d in exp_adj_deltas]), 3) if exp_adj_deltas else 0,
+        "glyph_expansion_adjacent_max_abs_percent": round(max((d / 10.0 for d in exp_adj_deltas), default=0), 2),
+        "justified_line_width_residual_abs_max": max((abs(x) for x in width_residuals), default=0),
+        "justified_line_width_residual_nonzero": sum(1 for x in width_residuals if x != 0),
         "left_align_fallback_lines": fallback_left_lines,
         "left_align_fallback_line_pct": round(100.0 * fallback_left_lines / (fallback_left_lines + len(lines)), 2) if (fallback_left_lines + len(lines)) else 0,
         "left_align_fallback_paragraphs": len(fallback_left_paras),
