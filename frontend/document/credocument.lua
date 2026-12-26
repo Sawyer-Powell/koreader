@@ -1345,7 +1345,7 @@ function CreDocument:setJustificationConfig(config)
         { "crengine.style.justify.double.hyphen.demerits", config.double_hyphen_demerits, 3000 },
         { "crengine.style.justify.final.hyphen.demerits", config.final_hyphen_demerits, 1500 },
         { "crengine.style.justify.emergency.stretch.percent", config.emergency_stretch_percent, 12 },
-        { "crengine.style.justify.last.line.min.percent", config.last_line_min_percent, 50 },
+        { "crengine.style.justify.last.line.min.percent", config.last_line_min_percent, 33 },
         { "crengine.style.justify.tracking.delta.max.bp", config.tracking_delta_max_bp, 0 },
     }
     for __, item in ipairs(props) do

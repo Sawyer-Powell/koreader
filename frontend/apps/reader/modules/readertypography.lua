@@ -116,7 +116,7 @@ ReaderTypography.DEFAULT_JUSTIFY_CONFIG = {
     double_hyphen_demerits = 3000,
     final_hyphen_demerits = 1500,
     emergency_stretch_percent = 12,
-    last_line_min_percent = 50,
+    last_line_min_percent = 33,
     tracking_delta_max_bp = 0,
 }
 

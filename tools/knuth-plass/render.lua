@@ -65,7 +65,7 @@ local function parse_args(argv)
         pretolerance = 200,
         tolerance = 2000,
         emergency_stretch = 12,
-        last_line_min = 50,
+        last_line_min = 33,
         tracking_delta_max_bp = 0,
         hyphen_penalty = 25,
         explicit_hyphen_penalty = 50,
